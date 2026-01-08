@@ -1,7 +1,6 @@
 const Book = require('../models/Book');
 const { PDFDocument, rgb } = require('pdf-lib');
-const fs = require('fs');
-const path = require('path');
+const axios = require('axios');
 
 // @desc    Download purchased book
 // @route   GET /api/users/download/:id
@@ -19,11 +18,14 @@ const downloadBook = async (req, res) => {
         }
 
         // Check if file exists
-        if (!fs.existsSync(book.pdfUrl)) {
+        if (!book.pdfUrl) {
             return res.status(404).json({ message: 'File not found on server' });
         }
 
-        const existingPdfBytes = fs.readFileSync(book.pdfUrl);
+        // Fetch PDF from Cloudinary
+        const response = await axios.get(book.pdfUrl, { responseType: 'arraybuffer' });
+        const existingPdfBytes = response.data;
+
         const pdfDoc = await PDFDocument.load(existingPdfBytes);
         const pages = pdfDoc.getPages();
 

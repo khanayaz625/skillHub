@@ -1,18 +1,21 @@
 const multer = require('multer');
 const path = require('path');
+const cloudinary = require('../config/cloudinary');
+const { CloudinaryStorage } = require('multer-storage-cloudinary');
 
-const fs = require('fs');
+// Configure Cloudinary storage
+const storage = new CloudinaryStorage({
+    cloudinary: cloudinary,
+    params: async (req, file) => {
+        // Determine folder and resource type based on file type
+        const isPdf = file.mimetype === 'application/pdf';
 
-const storage = multer.diskStorage({
-    destination(req, file, cb) {
-        const uploadPath = 'uploads/';
-        if (!fs.existsSync(uploadPath)) {
-            fs.mkdirSync(uploadPath, { recursive: true });
-        }
-        cb(null, uploadPath);
-    },
-    filename(req, file, cb) {
-        cb(null, `${file.fieldname}-${Date.now()}${path.extname(file.originalname)}`);
+        return {
+            folder: isPdf ? 'skillhub/pdfs' : 'skillhub/images',
+            resource_type: isPdf ? 'raw' : 'image',
+            allowed_formats: isPdf ? ['pdf'] : ['jpg', 'jpeg', 'png'],
+            public_id: `${file.fieldname}-${Date.now()}`,
+        };
     },
 });
 
@@ -33,7 +36,7 @@ const checkFileType = (file, cb) => {
 
 const upload = multer({
     storage,
-
+    fileFilter: checkFileType,
 });
 
 module.exports = upload;

@@ -1,6 +1,7 @@
 const Book = require('../models/Book');
 const { PDFDocument } = require('pdf-lib');
-const fs = require('fs');
+const cloudinary = require('../config/cloudinary');
+const axios = require('axios');
 
 
 // @desc    Get all books
@@ -46,6 +47,7 @@ const createBook = async (req, res) => {
             return res.status(400).json({ message: 'Please upload both cover image and PDF' });
         }
 
+        // With Cloudinary, we get the URL in the 'path' field
         const coverImage = req.files.coverImage[0].path;
         const pdfUrl = req.files.pdf[0].path;
 
@@ -69,6 +71,9 @@ const createBook = async (req, res) => {
 // @desc    Get book preview (first n pages)
 // @route   GET /api/books/preview/:id
 // @access  Public
+// @desc    Get book preview (first n pages)
+// @route   GET /api/books/preview/:id
+// @access  Public
 const getPreview = async (req, res) => {
     try {
         const book = await Book.findById(req.params.id);
@@ -76,11 +81,14 @@ const getPreview = async (req, res) => {
             return res.status(404).json({ message: 'Book not found' });
         }
 
-        if (!fs.existsSync(book.pdfUrl)) {
+        if (!book.pdfUrl) {
             return res.status(404).json({ message: 'File not found' });
         }
 
-        const existingPdfBytes = fs.readFileSync(book.pdfUrl);
+        // Fetch PDF from Cloudinary
+        const response = await axios.get(book.pdfUrl, { responseType: 'arraybuffer' });
+        const existingPdfBytes = response.data;
+
         const pdfDoc = await PDFDocument.load(existingPdfBytes);
 
         const totalPages = pdfDoc.getPageCount();
@@ -132,13 +140,32 @@ const deleteBook = async (req, res) => {
             return res.status(404).json({ message: 'Book not found' });
         }
 
-        // Delete files
-        if (book.coverImage && fs.existsSync(book.coverImage)) {
-            fs.unlinkSync(book.coverImage);
-        }
-        if (book.pdfUrl && fs.existsSync(book.pdfUrl)) {
-            fs.unlinkSync(book.pdfUrl);
-        }
+        // Delete files from Cloudinary
+        // Extract public_id from Cloudinary URL
+        const deleteFromCloudinary = async (url, resourceType = 'image') => {
+            try {
+                if (url && url.includes('cloudinary')) {
+                    // Extract public_id from URL
+                    // Example: https://res.cloudinary.com/cloud-name/image/upload/v1234/folder/file.jpg
+                    const parts = url.split('/');
+                    const uploadIndex = parts.indexOf('upload');
+                    if (uploadIndex !== -1 && uploadIndex + 2 < parts.length) {
+                        // Get everything after /upload/vXXXX/ 
+                        const publicIdWithExt = parts.slice(uploadIndex + 2).join('/');
+                        // Remove file extension for images, keep for raw files
+                        const publicId = resourceType === 'raw'
+                            ? publicIdWithExt
+                            : publicIdWithExt.replace(/\.[^/.]+$/, '');
+                        await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
+                    }
+                }
+            } catch (error) {
+                console.error('Error deleting from Cloudinary:', error);
+            }
+        };
+
+        await deleteFromCloudinary(book.coverImage, 'image');
+        await deleteFromCloudinary(book.pdfUrl, 'raw');
 
         await book.deleteOne();
         res.json({ message: 'Book removed' });
@@ -148,6 +175,9 @@ const deleteBook = async (req, res) => {
     }
 };
 
+// @desc    Update a book
+// @route   PUT /api/books/:id
+// @access  Private/Admin
 // @desc    Update a book
 // @route   PUT /api/books/:id
 // @access  Private/Admin
@@ -165,18 +195,37 @@ const updateBook = async (req, res) => {
         book.price = price || book.price;
         book.previewPages = previewPages || book.previewPages;
 
+        // Helper to delete from Cloudinary
+        const deleteFromCloudinary = async (url, resourceType = 'image') => {
+            try {
+                if (url && url.includes('cloudinary')) {
+                    const parts = url.split('/');
+                    const uploadIndex = parts.indexOf('upload');
+                    if (uploadIndex !== -1 && uploadIndex + 2 < parts.length) {
+                        const publicIdWithExt = parts.slice(uploadIndex + 2).join('/');
+                        const publicId = resourceType === 'raw'
+                            ? publicIdWithExt
+                            : publicIdWithExt.replace(/\.[^/.]+$/, '');
+                        await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
+                    }
+                }
+            } catch (error) {
+                console.error('Error deleting from Cloudinary:', error);
+            }
+        };
+
         if (req.files && req.files.coverImage) {
             // Delete old cover
-            if (book.coverImage && fs.existsSync(book.coverImage)) {
-                fs.unlinkSync(book.coverImage);
+            if (book.coverImage) {
+                await deleteFromCloudinary(book.coverImage, 'image');
             }
             book.coverImage = req.files.coverImage[0].path;
         }
 
         if (req.files && req.files.pdf) {
             // Delete old PDF
-            if (book.pdfUrl && fs.existsSync(book.pdfUrl)) {
-                fs.unlinkSync(book.pdfUrl);
+            if (book.pdfUrl) {
+                await deleteFromCloudinary(book.pdfUrl, 'raw');
             }
             book.pdfUrl = req.files.pdf[0].path;
         }
@@ -208,11 +257,24 @@ const downloadBook = async (req, res) => {
             return res.status(403).json({ message: 'You have not purchased this book' });
         }
 
-        if (!fs.existsSync(book.pdfUrl)) {
-            return res.status(404).json({ message: 'File not found on server' });
+        if (!book.pdfUrl) {
+            return res.status(404).json({ message: 'File not found' });
         }
 
-        res.download(book.pdfUrl);
+        // Stream from Cloudinary
+        const response = await axios({
+            url: book.pdfUrl,
+            method: 'GET',
+            responseType: 'stream'
+        });
+
+        res.set({
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `attachment; filename="${book.title.replace(/[^a-zA-Z0-9]/g, '_')}.pdf"`,
+        });
+
+        response.data.pipe(res);
+
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: 'Server Error' });

@@ -5,6 +5,7 @@ import AuthContext from '../context/AuthContext';
 import { motion } from 'framer-motion';
 import { FiCheck, FiShare2, FiEye, FiShoppingCart, FiDownload } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
+import { API_URL, getImageUrl } from '../config';
 
 const BookDetails = () => {
     const { id } = useParams();
@@ -122,7 +123,7 @@ const BookDetails = () => {
     };
 
     const handlePreview = () => {
-        window.open(`http://localhost:5000/api/books/preview/${book._id}`, '_blank');
+        window.open(`${API_URL}/api/books/preview/${book._id}`, '_blank');
     };
 
     if (loading) return (
@@ -132,11 +133,7 @@ const BookDetails = () => {
     );
     if (!book) return <div className="text-center py-20 text-gray-500">Book not found</div>;
 
-    const getImageUrl = (path) => {
-        if (!path) return '';
-        if (path.startsWith('http')) return path;
-        return `http://localhost:5000/${path.replace(/\\/g, '/')}`;
-    };
+
 
     return (
         <motion.div

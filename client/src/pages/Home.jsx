@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiBook, FiCreditCard, FiDownload } from 'react-icons/fi';
+import { getImageUrl } from '../config';
 
 const Home = () => {
     const [books, setBooks] = useState([]);
@@ -19,11 +20,7 @@ const Home = () => {
         fetchBooks();
     }, []);
 
-    const getImageUrl = (path) => {
-        if (!path) return '';
-        if (path.startsWith('http')) return path;
-        return `http://localhost:5000/${path.replace(/\\/g, '/')}`;
-    };
+
 
     const container = {
         hidden: { opacity: 0 },
